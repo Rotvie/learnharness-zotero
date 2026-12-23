@@ -7,6 +7,10 @@ A community plugin for [LearnHarness](https://github.com/amosblomqvist/learnharn
 
 It only reads. Nothing in your Zotero library changes.
 
+![Lesson map with 17 linked ideas. Prerequisites such as log-likelihood and the Hessian sit at the top and lead down to the paper's results on Fisher information, each labelled with its equation or section.](docs/images/paper-map.png)
+
+*The map the tutor made for "Layer Normalization" (Ba, Kiros and Hinton, 2016). Each box is an idea to learn; steps from the paper show their equation or section. Arrows go from what you need first to what depends on it.*
+
 ## Use
 
 Keep Zotero open and start a Teach session:
@@ -40,6 +44,18 @@ npm run install:local -- "<plugins folder>"
 Then restart LearnHarness and enable **Zotero** in Settings → Community plugins. To update, install again and restart.
 
 ## How it works
+
+```mermaid
+flowchart TD
+    Z[Your Zotero library] --> S[Tutor finds the item and opens its PDF]
+    S -->|Paper| P[Reads the text and equations]
+    S -->|Book| B[Reads the table of contents]
+    P --> Q[Asks what you already know]
+    B --> Q
+    Q --> M[Draws the lesson map]
+    M -->|Paper| T[Teaches the ideas you lack, in order]
+    M -->|Book| C[Gives you the request that starts the first chapter]
+```
 
 Two tools for the prober, teacher and practice agents, plus short instructions for each:
 
