@@ -13,7 +13,7 @@ fs.mkdirSync(out);
 const ownWorker = {
   name: "own-pdf-worker",
   setup(build) {
-    build.onLoad({ filter: /(pdfjs-dist\/legacy\/build\/pdf(\.worker)?\.mjs|src\/pdf\.js)$/ }, (args) => {
+    build.onLoad({ filter: /(pdfjs-dist[\\/]legacy[\\/]build[\\/]pdf(\.worker)?\.mjs|src[\\/]pdf\.js)$/ }, (args) => {
       const source = fs.readFileSync(args.path, "utf8");
       if (!source.includes("globalThis.pdfjsWorker")) throw new Error(`pdf.js changed: check its worker global in ${args.path}`);
       return { contents: source.replaceAll("globalThis.pdfjsWorker", "globalThis.__learnharnessZoteroPdfWorker"), loader: "js" };
