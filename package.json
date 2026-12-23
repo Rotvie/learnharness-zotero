@@ -1,0 +1,17 @@
+{
+  "name": "learnharness-zotero",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "install:local": "npm run build && node scripts/install.mjs",
+    "package": "npm test && node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "pdfjs-dist": "6.3.289"
+  },
+  "license": "MIT"
+}
