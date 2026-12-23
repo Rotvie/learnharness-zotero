@@ -7,8 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { open, search } from "../src/backend.js";
+import { find, open, search } from "../src/backend.js";
 import { formatOutline, looksLikeContents, parsePages } from "../src/pdf.js";
+import { contentsEntries, matchIndexed, normalize } from "../src/shelf.js";
 import { createZotero } from "../src/zotero.js";
 
 /** Smallest valid PDF with one text block per page and optional flat bookmarks. */
@@ -50,6 +51,8 @@ const library = {
   PLAIN001: { type: "book", pdf: pdf([prose(1), contents, ...many(68)]) },
   SCANNED1: { type: "book", pdf: pdf(Array(70).fill("")) },
   LONG0001: { type: "journalArticle", pdf: pdf([...many(30), ...Array(30).fill("long words here ".repeat(5).concat("\n").repeat(60))]) },
+  SHELF001: { type: "book", pdf: pdf([prose(1), "4 Maxima\n4.1 Taylor\n4.2 Extrema\n4.3 Lagrange Multipliers\n4.4 Applications", prose(3), "4.3 Lagrange Multipliers 278\nThe method of Lagrange multipliers finds constrained extrema.", "4.3 Lagrange Multipliers 279\nMore on Lagrange multipliers, Lagrange multipliers and Lagrange multipliers.", ...many(60)]), index: `Front\fContents\n4.1 Taylor 244 4.2 Extrema 263 4.3 Lagrange Multipliers 278 4.4 Applications 299` },
+  USES0001: { type: "preprint", pdf: pdf(many(5)), index: "We use Lagrange multipliers here." },
   NOPDF001: { type: "book" },
   MISSING1: { type: "book", gone: true },
 };
@@ -66,7 +69,12 @@ before(async () => {
     const child = /^\/items\/(\w+)\/children$/.exec(url.pathname)?.[1];
     const file = /^\/items\/F(\w+)\/file\/view\/url$/.exec(url.pathname)?.[1];
     const key = /^\/items\/(\w+)$/.exec(url.pathname)?.[1];
-    if (url.pathname === "/items/top") {
+    const full = /^\/items\/F(\w+)\/fulltext$/.exec(url.pathname)?.[1];
+    if (url.pathname === "/items") {
+      const q = url.searchParams.get("q").toLowerCase();
+      res.end(JSON.stringify(Object.entries(library).filter(([, item]) => item.index?.toLowerCase().includes(q)).map(([id]) => ({ data: { key: `F${id}`, parentItem: id, itemType: "attachment", contentType: "application/pdf", title: "PDF" } }))));
+    } else if (full && library[full]?.index) res.end(JSON.stringify({ content: library[full].index, indexedPages: 2, totalPages: 65 }));
+    else if (url.pathname === "/items/top") {
       const q = url.searchParams.get("q");
       res.end(JSON.stringify(q === "none" ? [] : [data("PAPER001"), { data: { key: "NOTE0001", itemType: "note" } }, { data: { key: "CHILD001", itemType: "attachment", parentItem: "PAPER001" } }]));
     } else if (child) {
@@ -154,11 +162,38 @@ test("the built plugin registers its tools and instructions", () => {
   const instructions = [], registered = [];
   plugin.activate({ registerInstructions: (x) => instructions.push(x), registerTools: (x) => registered.push(x) });
   assert.deepEqual(instructions.map((x) => x.agents[0]), ["prober", "teacher", "practice"]);
-  assert.deepEqual(registered[0].create({}).map((tool) => tool.name), ["zotero_search", "zotero_open"]);
+  assert.deepEqual(registered[0].create({}).map((tool) => tool.name), ["zotero_search", "zotero_find", "zotero_open"]);
 });
 
 test("the build leaves the app's own pdf.js worker alone", () => {
   const script = 'require("./dist/backend.cjs"); console.log(Object.keys(globalThis).filter((k) => /worker/i.test(k)).join())';
   const out = execFileSync(process.execPath, ["-e", script], { cwd: new URL("..", import.meta.url), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   assert.equal(out.trim().split("\n").at(-1), "__learnharnessZoteroPdfWorker");
+});
+
+test("contents entries survive when the index joins them on one line", () => {
+  const entries = contentsEntries("4.2 Extrema of Functions 263 4.3 Lagrange Multipliers . . . . 278 True/False Exercises 299");
+  assert.deepEqual(entries[1], { number: "4.3", title: "Lagrange Multipliers", page: 278 });
+  assert.equal(entries.length, 3);
+});
+
+test("topics match across plurals, accents, hyphens and ligatures", () => {
+  assert.equal(normalize("Lagrange’s Multipliers"), normalize("lagrange multiplier"));
+  assert.equal(normalize("Kullback-Leibler"), "kullback leibler");
+  assert.equal(normalize("Transformación de coeﬁcientes"), "transformacion de coeficiente");
+  assert.equal(matchIndexed("nothing here", ["entropy"]).score, 0);
+});
+
+test("the shelf ranks the book that teaches an idea above the paper that uses it", async () => {
+  const result = await find(zotero, { topics: ["Lagrange multipliers"] });
+  assert.match(result, /4\.3 Lagrange Multipliers \(printed page 278\)/);
+  assert.ok(result.indexOf("SHELF001") < result.indexOf("USES0001"));
+  assert.match(await find(zotero, { topics: ["Sinkhorn"] }), /^Nothing in the indexed text/);
+});
+
+test("inside a book the section start beats the chapter opening and later pages", async () => {
+  const result = await find(zotero, { topics: ["Lagrange multipliers"], key: "SHELF001" });
+  assert.equal(/PDF page (\d+)/.exec(result)[1], "4");
+  assert.match(await find(zotero, { topics: ["Sinkhorn"], key: "SHELF001" }), /No page names/);
+  assert.match(await find(zotero, { topics: ["Sinkhorn"], key: "SCANNED1" }), /scan without text/);
 });

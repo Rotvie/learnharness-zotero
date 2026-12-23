@@ -1,5 +1,6 @@
 import { createZotero, ZoteroError } from "./zotero.js";
 import { contentsPages, formatOutline, hasText, openPdf, outline, parsePages, readPages } from "./pdf.js";
+import { matchIndexed, matchPages } from "./shelf.js";
 import { PRACTICE, PROBER, TEACHER } from "./instructions.js";
 
 /** Longer than this, or a book, opens as a structure instead of full text. */
@@ -12,6 +13,9 @@ const OUTLINE_LINES = 250;
 const OUTLINE_BUDGET = 38_000;
 const OPEN_TIMEOUT_MS = 180_000;
 const BOOK_TYPES = new Set(["book", "thesis"]);
+
+const SHELF_RESULTS = 8;
+const PAGE_RESULTS = 8;
 
 const MORE = "[Stopped for length. Continue with pages";
 
@@ -48,6 +52,59 @@ export async function open(zotero, { key, pages }, signal) {
     const facts = [heading(item), `Zotero key: ${item.key} · ${item.type} · ${doc.numPages} PDF pages`, `File: ${path}`];
     if (others.length) facts.push(`Other PDFs on this item, open by key: ${others.map((other) => `${other.key} (${other.title})`).join(", ")}`);
     return `${facts.join("\n")}\n\n${await body(doc, item, pages, signal)}`;
+  } finally {
+    await close();
+  }
+}
+
+/** Which books and papers explain a topic. With a key, which pages of that one do. */
+export async function find(zotero, { topics, key }, signal) {
+  const wanted = topics.map((topic) => topic.trim()).filter(Boolean);
+  if (!wanted.length) throw new ZoteroError("Give at least one topic.");
+  return key ? findInside(zotero, wanted, key, signal) : findOnShelf(zotero, wanted, signal);
+}
+
+async function findOnShelf(zotero, topics, signal) {
+  const files = new Map();
+  for (const topic of topics) for (const file of await zotero.searchInside(topic, 100, signal)) files.set(file.key, file);
+  const found = [];
+  const queue = [...files.values()];
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let file; (file = queue.pop()); ) {
+      const [indexed, item] = await Promise.all([zotero.indexedText(file.key, signal), file.parent ? zotero.item(file.parent, signal) : undefined]);
+      if (!indexed || !item) continue;
+      const match = matchIndexed(indexed.content, topics);
+      if (match.score) found.push({ item, match, isBook: BOOK_TYPES.has(item.type), indexed });
+    }
+  }));
+  const rank = (entry) => entry.match.score + (entry.isBook ? 8 : 0);
+  const best = [...new Map(found.sort((a, b) => rank(a) - rank(b)).map((entry) => [entry.item.key, entry])).values()].reverse().slice(0, SHELF_RESULTS);
+  if (!best.length) return `Nothing in the indexed text of the library covers: ${topics.join(", ")}. Try the usual textbook name of the idea, or a broader one. If that finds nothing either, say it is not on the learner's shelf.`;
+  const lines = best.map(({ item, match }) => {
+    const rows = [`- ${item.key} · ${item.type} · ${heading(item)}`];
+    for (const entry of match.contents) rows.push(`    contents: ${[entry.number, entry.title].filter(Boolean).join(" ")} (printed page ${entry.page})`);
+    for (const passage of match.passages) rows.push(`    PDF page ${passage.page}, ${passage.count}×: “${passage.snippet}”`);
+    return rows.join("\n");
+  });
+  return `${lines.join("\n")}\n\nThese are leads, not citations. Zotero usually indexes only the first 100 pages of a PDF, so a long book shows mainly its contents page. Call zotero_find again with the \`key\` of the best one to get the exact PDF pages.`;
+}
+
+async function findInside(zotero, topics, key, signal) {
+  const item = await zotero.open(key, signal);
+  if (!item.pdfs.length) throw new ZoteroError(`${heading(item)} has no PDF in Zotero.`);
+  const path = await zotero.filePath(item.pdfs[0].key, signal);
+  const { doc, close } = await load(path, signal);
+  try {
+    const head = `${heading(item)}\nZotero key: ${item.key} · ${doc.numPages} PDF pages\nFile: ${path}`;
+    const hits = await matchPages(doc, topics, await outline(doc, signal), signal);
+    if (!hits.length) {
+      return (await hasText(doc, signal))
+        ? `${head}\n\nNo page names: ${topics.join(", ")}. Try the book's own wording, or open its contents with zotero_open.`
+        : `${head}\n\nThis PDF is a scan without text, so it can't be searched. Open its contents with zotero_open.`;
+    }
+    const lines = hits.slice(0, PAGE_RESULTS).map((hit) =>
+      `- PDF page ${hit.page}${hit.section ? ` · in “${hit.section}”` : ""}${hit.starts ? ` · heading “${hit.heading}”` : ""} · ${hit.count}×: “${hit.snippet}”`);
+    return `${head}\n\n${lines.join("\n")}\n\nOpen the best page with zotero_open and read it before you send the learner there.`;
   } finally {
     await close();
   }
@@ -119,6 +176,22 @@ const tools = (zotero) => [
       additionalProperties: false,
     },
     execute: (_id, input, signal) => guarded(signal, () => search(zotero, input, signal)),
+  },
+  {
+    name: "zotero_find",
+    label: "Find in Zotero books",
+    description:
+      "Find where the learner's own books and papers explain an idea. Without `key` it searches inside the whole library and lists the best sources. With `key` it searches every page of that one and returns the exact PDF pages. Use it when the learner lacks a prerequisite.",
+    parameters: {
+      type: "object",
+      properties: {
+        topics: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 5, description: 'The idea under the names a textbook would use, such as ["KL divergence", "Kullback-Leibler", "relative entropy"]. Short names, not sentences. Add the Spanish name if the library has Spanish books.' },
+        key: { type: "string", pattern: "^[A-Z0-9]{8}$", description: "Item key, to search the pages of one source" },
+      },
+      required: ["topics"],
+      additionalProperties: false,
+    },
+    execute: (_id, input, signal) => guarded(signal, () => find(zotero, input, signal)),
   },
   {
     name: "zotero_open",

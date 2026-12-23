@@ -36,6 +36,25 @@ export function createZotero(base = DEFAULT_BASE) {
       const items = (await json(`/items/top?${params}`, signal)).map((item) => item.data);
       return items.filter((data) => data.itemType !== "note" && !data.parentItem).map(describe);
     },
+    /** PDFs whose indexed text holds every word of the query, with the item each belongs to. */
+    async searchInside(query, limit, signal) {
+      const params = new URLSearchParams({ format: "json", itemType: "attachment", qmode: "everything", q: query, limit: String(limit) });
+      const files = (await json(`/items?${params}`, signal)).map((item) => item.data).filter((data) => data.contentType === "application/pdf");
+      return files.map((data) => ({ key: data.key, parent: data.parentItem, title: data.title }));
+    },
+    async item(key, signal) {
+      return describe((await json(`/items/${key}`, signal)).data);
+    },
+    /** Zotero's own text of a PDF, pages split by form feeds. Undefined when it is not indexed. */
+    async indexedText(attachmentKey, signal) {
+      try {
+        const { content, indexedPages, totalPages } = await json(`/items/${attachmentKey}/fulltext`, signal);
+        return content ? { content, indexedPages, totalPages } : undefined;
+      } catch (error) {
+        if (error instanceof ZoteroError) return undefined;
+        throw error;
+      }
+    },
     async open(key, signal) {
       let item = (await json(`/items/${key}`, signal)).data;
       let files;
