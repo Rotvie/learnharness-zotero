@@ -1,9 +1,10 @@
 # Zotero for LearnHarness
 
-A community plugin for [LearnHarness](https://github.com/amosblomqvist/learnharness) that turns a paper or book from your Zotero library into a lesson plan.
+A community plugin for [LearnHarness](https://github.com/amosblomqvist/learnharness) that turns a paper or book from your Zotero library into a lesson plan, and finds the pages in your own books that explain what you are missing.
 
 - **Paper:** the tutor reads it, works back from its central claim to what each step assumes, probes that, and plans only what you lack.
 - **Book:** the tutor reads the contents (bookmarks, printed contents pages, or page images for a scan), maps the chapters by dependency, and opens one Teach session per chapter.
+- **Any lesson:** the tutor looks up the ideas you lack in the books you already own and tells you where each one is explained: book, section, PDF page and theorem or equation.
 
 It only reads. Nothing in your Zotero library changes.
 
@@ -21,12 +22,21 @@ Keep Zotero open and start a Teach session:
 
 For a book, the tutor ends the map with the request that opens the first chapter in a new session.
 
+### From your own shelf
+
+You don't need to mention Zotero. In any Teach session, the plan can end with pointers like these, from a lesson on backpropagation:
+
+> - **Several paths add:** Colley, *Vector Calculus*, §2.5, PDF p. 166 (printed p. 144), Proposition 5.2.
+> - **The reverse sweep:** Goodfellow et al., *Deep Learning*, §6.5.6 "General Back-Propagation", PDF p. 230 (printed p. 215), starting "The back-propagation algorithm is very simple."
+
+The tutor opens a page before it sends you there. Reading it is optional: the lesson still teaches the idea in full. When a search turns up nothing, the tutor should say so.
+
 ## Requirements
 
 - LearnHarness 0.9.3 or newer.
 - Zotero 7 or newer on the same computer, with Settings → Advanced → "Allow other applications on this computer to communicate with Zotero" on.
 
-Tested on macOS with Zotero 10. Windows and Linux have not been tried in the app yet.
+Tested on macOS with Zotero 10, using Claude Opus and Sonnet. Windows and Linux have not been tried in the app yet.
 
 ## Install
 
@@ -57,10 +67,11 @@ flowchart TD
     M -->|Book| C[Gives you the request that starts the first chapter]
 ```
 
-Two tools for the prober, teacher and practice agents, plus short instructions for each:
+Three tools for the prober, teacher and practice agents, plus short instructions for each:
 
 - `zotero_search` finds items by title, author, year or citation key.
 - `zotero_open` returns a paper's text, or a book's contents with PDF page ranges. With `pages` it reads a chapter.
+- `zotero_find` looks up ideas by name across the library, then finds the exact pages inside one PDF.
 
 Equations and scans are read by LearnHarness's own `pdf` tool.
 
@@ -74,6 +85,8 @@ Equations and scans are read by LearnHarness's own `pdf` tool.
 
 - PDF only, no EPUB or web snapshots. Personal library only, no group libraries.
 - A PDF stored only in the cloud downloads when opened.
+- Shelf search can miss a page you own. Zotero indexes only the first 100 pages of a PDF by default, so the plugin relies on those pages, usually including the table of contents, to choose a book. Scanned books without a text layer are not searchable.
+- Pointers are not links. LearnHarness opens only web and mail links, so go to the PDF page in Zotero yourself.
 - The chapter map lives in the session that made it. There is no progress tracker for a whole book.
 
 ## Develop

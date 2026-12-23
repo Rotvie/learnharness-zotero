@@ -2,9 +2,9 @@
   "apiVersion": 1,
   "id": "learnharness-zotero",
   "name": "Zotero",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "0.9.3",
-  "description": "Learn a paper or book from your local Zotero library: the tutor finds it, reads its structure and plans the ideas you need. Read-only.",
+  "description": "Learn a paper or book from your local Zotero library, and get the page in your own books that explains an idea you are missing. Read-only.",
   "author": "Rotvie",
   "icon": "library",
   "backend": "backend.cjs"
